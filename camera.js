@@ -63,6 +63,11 @@ const MIN_FRAME_MS = 1000 / TARGET_FPS;
 const THUMB_TIP = 4;
 const INDEX_TIP = 8;
 const WRIST = 0;
+const MIDDLE_MCP = 9;
+// Hand size (wrist -> middle knuckle, in normalized image units) at the distance
+// the pinch thresholds were tuned for. The pinch distance is rescaled to this
+// size so the thresholds mean the same however far the hand is from the camera.
+const REF_HAND_SIZE = 0.2;
 // [tip, pip] landmark pairs for middle / ring / pinky (used to tell extended vs curled)
 const SIDE_FINGERS = [[12, 10], [16, 14], [20, 18]];
 const DETECT_FAIL_LIMIT = 60; // ~2s of consecutive inference errors before warning
@@ -77,18 +82,28 @@ const HAND_CONNECTIONS = [
 
 // Debug preview toggle, driven by content.js (popup setting).
 let previewOn = false;
+
+// All traffic with content.js goes over a private MessagePort that it hands us
+// once this frame has loaded. Posting frames to the parent window instead would
+// let the host page's own scripts read them.
+let port = null;
+const pending = []; // errors/ready raised before the port arrived
 window.addEventListener("message", function (e) {
-  if (e.source !== window.parent) return;
+  if (e.source !== window.parent || port) return;
   const m = e.data;
-  if (m && m.type === "gs-preview") previewOn = !!m.on;
+  if (!m || m.type !== "gs-port" || !e.ports || !e.ports[0]) return;
+  port = e.ports[0];
+  port.onmessage = function (ev) {
+    const pm = ev.data;
+    if (pm && pm.type === "gs-preview") previewOn = !!pm.on;
+  };
+  for (let k = 0; k < pending.length; k++) port.postMessage(pending[k]);
+  pending.length = 0;
 });
 
 function post(msg) {
-  try {
-    parent.postMessage(msg, "*");
-  } catch (e) {
-    /* parent gone */
-  }
+  if (port) port.postMessage(msg);
+  else if (msg.type !== "gs-frame") pending.push(msg); // frames are only useful live
 }
 
 async function openCamera() {
@@ -177,10 +192,18 @@ async function main() {
     /* autoplay of a muted local stream is allowed; ignore */
   }
 
+  // Give the camera back when detection cannot run; the toast asks for a reload.
+  function stopCamera() {
+    stream.getTracks().forEach(function (t) {
+      t.stop();
+    });
+  }
+
   let detector;
   try {
     detector = await createDetector();
   } catch (e) {
+    stopCamera();
     post({ type: "gs-error", message: "model-load-failed:" + (e && e.message ? e.message : "unknown") });
     return;
   }
@@ -251,6 +274,7 @@ async function main() {
       failStreak++;
       if (failStreak >= DETECT_FAIL_LIMIT && !detectErrorPosted) {
         detectErrorPosted = true;
+        stopCamera();
         post({ type: "gs-error", message: "detect-failed:" + (e && e.message ? e.message : "unknown") });
       }
       return;
@@ -265,7 +289,11 @@ async function main() {
       const cx = (t.x + i.x) / 2;
       const x = 1 - cx; // mirror: hand to user's right => later in video
       const dz = (t.z || 0) - (i.z || 0);
-      const d = Math.sqrt((t.x - i.x) ** 2 + (t.y - i.y) ** 2 + dz ** 2);
+      const raw = Math.sqrt((t.x - i.x) ** 2 + (t.y - i.y) ** 2 + dz ** 2);
+      // Rescale by hand size: far from the camera every fingertip gap shrinks,
+      // and an open palm would otherwise read as a pinch.
+      const size = dist2(lm[WRIST], lm[MIDDLE_MCP]);
+      const d = size > 0 ? raw * (REF_HAND_SIZE / size) : raw;
       const ext = countExtendedSideFingers(lm);
       post({ type: "gs-frame", x: x, d: d, present: true, fist: parsed.fist, ext: ext });
     } else {
@@ -274,6 +302,7 @@ async function main() {
   }
 
   function tick() {
+    if (detectErrorPosted) return; // detection gave up and released the camera
     try {
       processFrame();
     } catch (e) {

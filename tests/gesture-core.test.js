@@ -58,12 +58,13 @@ console.log("gesture-core");
   ok("move left clamps at 0", approx(r.seekTo, 0));
 })();
 
-// 6. Clamp at end: large rightward move clamps to duration
+// 6. Clamp at end: a large rightward move stops just short of the end. Seeking to
+// `duration` itself would end the video and let the site move on to the next one.
 (function () {
   const m = GC.createMachine({ ema: 1 });
   m.update({ x: 0.1, d: 0.03, present: true }, { currentTime: 90, duration: 100 }); // anchorFraction 0.9
-  const r = m.update({ x: 1.0, d: 0.03, present: true }, { currentTime: 90, duration: 100 }); // 0.9+0.9=1.8 -> clamp 1
-  ok("clamps to duration at end", approx(r.seekTo, 100));
+  const r = m.update({ x: 1.0, d: 0.03, present: true }, { currentTime: 90, duration: 100 }); // 0.9+0.9=1.8 -> clamp
+  ok("clamps just before the end, never to duration", approx(r.seekTo, 99.5));
 })();
 
 // 7. Hysteresis: in DRAGGING, d in (pinchOn, pinchOff) keeps dragging; d>pinchOff releases
@@ -76,12 +77,29 @@ console.log("gesture-core");
   ok("above pinchOff releases to IDLE", m.state === "IDLE");
 })();
 
-// 8. Losing the hand releases and produces no seek
+// 8. Losing the hand for longer than the grace period releases and produces no seek
 (function () {
   const m = GC.createMachine({ ema: 1 });
-  m.update({ x: 0.5, d: 0.03, present: true }, { currentTime: 0, duration: 100 });
-  const r = m.update({ x: 0, d: 1, present: false }, { currentTime: 0, duration: 100 });
+  const v = { currentTime: 0, duration: 100 };
+  m.update({ x: 0.5, d: 0.03, present: true }, v, 0);
+  m.update({ x: 0, d: 1, present: false }, v, 33);
+  const r = m.update({ x: 0, d: 1, present: false }, v, 200);
   ok("hand lost -> IDLE, no seek", m.state === "IDLE" && r.seekTo === null);
+})();
+
+// 8b. One dropped detection frame mid-drag keeps the drag and its anchor.
+(function () {
+  const m = GC.createMachine({ ema: 1, deadzone: 0.05, rangeSec: 0 });
+  const v = { currentTime: 50, duration: 100 };
+  const pinch = function (x) {
+    return { x: x, d: 0.03, present: true, ext: 3 };
+  };
+  m.update(pinch(0.3), v, 0);
+  m.update(pinch(0.5), v, 33); // 50 + (0.2 - 0.05) * 100 = 65
+  const lost = m.update({ present: false }, v, 66);
+  ok("one dropped frame keeps DRAGGING without seeking", lost.state === "DRAGGING" && lost.seekTo === null);
+  const r = m.update(pinch(0.52), v, 99);
+  ok("drag resumes on the same anchor (no second deadzone)", approx(r.seekTo, 67, 1e-6));
 })();
 
 // 9. Invalid duration never enters DRAGGING / never seeks
@@ -164,10 +182,27 @@ console.log("gesture-core");
   ok("fist held to holdMs -> toggles", !r1.togglePlay && !r2.togglePlay && r3.togglePlay === true);
   const r4 = m.update(fist, v, 200);
   ok("continued fist does NOT re-toggle", r4.togglePlay === false);
-  m.update(open, v, 250); // open hand re-arms
-  m.update(fist, v, 300);
-  const r7 = m.update(fist, v, 410); // held 110ms
+  m.update(open, v, 250); // hand opens...
+  m.update(open, v, 420); // ...and stays open past the grace period -> re-armed
+  m.update(fist, v, 450);
+  const r7 = m.update(fist, v, 560); // held 110ms
   ok("re-fist after opening toggles again", r7.togglePlay === true);
+})();
+
+// 16b. One misread or dropped frame in the middle of a long fist must not fire a second toggle.
+(function () {
+  const v = { currentTime: 0, duration: 100 };
+  function toggles(blip) {
+    const m = GC.createMachine({ holdMs: 350 });
+    let n = 0;
+    for (let f = 0, t = 0; f < 60; f++, t += 33) {
+      const frame = f === 20 ? blip : { x: 0.5, d: 0.3, present: true, fist: true, ext: 0 };
+      if (m.update(frame, v, t).togglePlay) n++;
+    }
+    return n;
+  }
+  ok("2s fist with one misread frame toggles once", toggles({ x: 0.5, d: 0.3, present: true, fist: false, ext: 0 }) === 1);
+  ok("2s fist with one dropped frame toggles once", toggles({ present: false }) === 1);
 })();
 
 // 17. Fist held below the time threshold never toggles.
@@ -188,9 +223,10 @@ console.log("gesture-core");
   m.update({ x: 0.5, d: 0.3, present: true, fist: true }, v, 0);
   const t = m.update({ x: 0.5, d: 0.3, present: true, fist: true }, v, 100);
   ok("fist toggles at threshold", t.togglePlay === true);
-  m.update({ present: false }, v, 150); // hand lost
-  m.update({ x: 0.5, d: 0.3, present: true, fist: true }, v, 200);
-  const t2 = m.update({ x: 0.5, d: 0.3, present: true, fist: true }, v, 310);
+  m.update({ present: false }, v, 150); // hand lost...
+  m.update({ present: false }, v, 320); // ...for longer than the grace period
+  m.update({ x: 0.5, d: 0.3, present: true, fist: true }, v, 350);
+  const t2 = m.update({ x: 0.5, d: 0.3, present: true, fist: true }, v, 460);
   ok("hand-lost re-arms the toggle", t2.togglePlay === true);
 })();
 
@@ -302,6 +338,19 @@ console.log("gesture-core");
   ok("activation has no jump (eff = raw - deadzone => 5s, not 15s)", approx(r.seekTo, 5, 1e-6));
 })();
 
+// 28b. The playhead anchor is taken when the drag starts, not when the pinch began:
+// the video keeps playing while the pinch sits inside the deadzone.
+(function () {
+  const m = GC.createMachine({ ema: 1, deadzone: 0.05, rangeSec: 60 });
+  const pinch = function (x) {
+    return { x: x, d: 0.03, present: true, ext: 3 };
+  };
+  m.update(pinch(0.5), { currentTime: 100, duration: 600 }, 0);
+  m.update(pinch(0.5), { currentTime: 105, duration: 600 }, 5000); // held still, still playing
+  const r = m.update(pinch(0.56), { currentTime: 110, duration: 600 }, 10000); // 0.01 past the deadzone
+  ok("a held pinch does not jump back when the drag starts", approx(r.seekTo, 110.6, 1e-6));
+})();
+
 // 29. Fixed-range scrubbing: full-width sweep covers rangeSec, not the whole video.
 (function () {
   const m = GC.createMachine({ ema: 1, deadzone: 0, rangeSec: 60 });
@@ -316,8 +365,8 @@ console.log("gesture-core");
   const m = GC.createMachine({ ema: 1, deadzone: 0, rangeSec: 60 });
   const v = { currentTime: 590, duration: 600 };
   m.update({ x: 0.2, d: 0.03, present: true, ext: 3 }, v); // anchor at 590s
-  const r = m.update({ x: 0.9, d: 0.03, present: true, ext: 3 }, v); // +42s -> clamp 600
-  ok("rangeSec clamps at duration", approx(r.seekTo, 600, 1e-6));
+  const r = m.update({ x: 0.9, d: 0.03, present: true, ext: 3 }, v); // +42s -> clamp just before 600
+  ok("rangeSec clamps just before the end", approx(r.seekTo, 599.5, 1e-6));
 })();
 
 // 31. rangeSec longer than the video falls back to proportional (capped).

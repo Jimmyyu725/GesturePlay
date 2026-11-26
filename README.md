@@ -92,8 +92,10 @@ youtube.com / bilibili.com page
 
 ```bash
 node tests/gesture-core.test.js   # run the state-machine unit tests
-node tools/gen-icons.js           # regenerate the icons
 ```
+
+Icons: `icons/` is resized from the master art `assets/store/icon-candidate-a.png` with
+`powershell -ExecutionPolicy Bypass -File tools\resize-icons.ps1` (Windows).
 
 Design docs: `docs/superpowers/specs/`.
 

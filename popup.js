@@ -109,6 +109,18 @@ document.addEventListener("DOMContentLoaded", function () {
     $("vPinch").textContent = fix(v, 3);
     save("gsPinch", v);
   });
+  // "change" fires when a slider is released: write at once, because the popup
+  // can close (and take the debounce timer with it) before the 200 ms are up.
+  [
+    ["deadzone", "gsDeadzone"],
+    ["hold", "gsHold"],
+    ["fingers", "gsFingers"],
+    ["pinch", "gsPinch"],
+  ].forEach(function (pair) {
+    $(pair[0]).addEventListener("change", function (e) {
+      save(pair[1], Number(e.target.value), 0);
+    });
+  });
   $("range").addEventListener("change", function (e) {
     save("gsRange", parseInt(e.target.value, 10), 0);
   });
@@ -117,8 +129,15 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   $("reset").addEventListener("click", function () {
-    chrome.storage.sync.set(DEFAULTS, function () {
-      render(DEFAULTS);
+    // Reset the tuning only. The master switch and the language are not tuning:
+    // resetting them would turn the camera back on and switch the UI language.
+    for (const k in saveTimers) clearTimeout(saveTimers[k]); // a pending slider write must not undo the reset
+    const keep = { gsEnabled: $("enabled").checked, gsLang: $("lang").value };
+    const tuning = Object.assign({}, DEFAULTS);
+    delete tuning.gsEnabled;
+    delete tuning.gsLang;
+    chrome.storage.sync.set(tuning, function () {
+      render(Object.assign({}, DEFAULTS, keep));
     });
   });
 });

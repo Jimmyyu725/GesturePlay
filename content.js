@@ -25,6 +25,7 @@
   let machine = GC.createMachine(); // recreated when settings change
   const SEEK_MS_PLAYING = 50; // <=20/sec: smooth scrub while playing
   const SEEK_MS_PAUSED = 140; // ~7/sec: paused video must decode each seek; don't flood it
+  const SEEK_MIN_SEC = 0.1; // don't re-seek while the playhead is already this close to the target
   const NUDGE_MS = 500; // how often to reveal native controls during a drag
   const EXT_ORIGIN = (function () {
     try {
@@ -35,6 +36,7 @@
   })();
 
   let iframe = null;
+  let port = null; // private MessagePort to the camera iframe (see ensureIframe)
   let cachedVideo = null;
   let lastSeekAt = 0;
   let lastNudgeAt = 0;
@@ -105,7 +107,8 @@
   }
 
   // Master switch: off tears the camera down entirely; on re-activates.
-  let enabled = true;
+  // Starts false: nothing may open the camera before the stored setting is read.
+  let enabled = false;
   function applyEnabled(s) {
     enabled = s.gsEnabled !== false;
     sync();
@@ -202,6 +205,18 @@
       margin: "0",
       pointerEvents: "none",
     });
+    // Frames come back on a private MessagePort rather than window.postMessage,
+    // which the host page's own scripts could listen to. Targeting the extension
+    // origin means only camera.html can receive the port.
+    el.addEventListener("load", function () {
+      if (iframe !== el || !el.contentWindow) return;
+      if (port) port.close();
+      const ch = new MessageChannel();
+      port = ch.port1;
+      port.onmessage = onCameraMessage;
+      el.contentWindow.postMessage({ type: "gs-port" }, EXT_ORIGIN || "*", [ch.port2]);
+      postPreview();
+    });
     (document.body || document.documentElement).appendChild(el);
     iframe = el;
     sizeIframe();
@@ -236,17 +251,14 @@
   }
 
   function postPreview() {
-    if (!iframe || !iframe.contentWindow) return;
-    try {
-      iframe.contentWindow.postMessage({ type: "gs-preview", on: previewOn }, EXT_ORIGIN || "*");
-    } catch (e) {
-      /* iframe not ready yet; gs-ready will trigger a resend */
-    }
+    if (port) port.postMessage({ type: "gs-preview", on: previewOn });
   }
 
   function removeIframe() {
     if (iframe && iframe.isConnected) iframe.remove();
     iframe = null;
+    if (port) port.close();
+    port = null;
     machine.reset();
     wasDragging = false;
     lastTarget = null;
@@ -302,7 +314,10 @@
         lastTarget = res.seekTo;
         const throttle = v.paused ? SEEK_MS_PAUSED : SEEK_MS_PLAYING;
         const now = performance.now();
-        if (now - lastSeekAt >= throttle) {
+        // Compare against the live playhead (not the last write): a still hand
+        // then costs no seeks while paused and about half as many while playing,
+        // and the video still holds at the target instead of drifting away.
+        if (now - lastSeekAt >= throttle && Math.abs(res.seekTo - v.currentTime) >= SEEK_MIN_SEC) {
           try {
             v.currentTime = res.seekTo;
           } catch (e) {
@@ -378,10 +393,8 @@
     }
   }
 
-  // --- message bridge from the camera iframe -------------------------------
-  window.addEventListener("message", function (e) {
-    if (!iframe || e.source !== iframe.contentWindow) return;
-    if (EXT_ORIGIN && e.origin !== EXT_ORIGIN) return;
+  // --- message bridge from the camera iframe (over the private port) --------
+  function onCameraMessage(e) {
     const msg = e.data;
     if (!msg || typeof msg !== "object") return;
 
@@ -392,11 +405,16 @@
     } else if (msg.type === "gs-ready") {
       postPreview(); // iframe is now listening; send the current preview state
     }
-  });
+  }
 
   function handleError(m) {
     if (m.indexOf("camera-denied") === 0) {
-      toast(tr("cameraDenied"), 12000);
+      // camera.js appends the getUserMedia error name; only a permission error
+      // means "blocked".
+      const name = m.split(":")[1];
+      const key =
+        name === "NotFoundError" ? "cameraMissing" : name === "NotReadableError" ? "cameraBusy" : "cameraDenied";
+      toast(tr(key), 12000);
     } else if (m.indexOf("camera-lost") === 0) {
       toast(tr("cameraLost"), 12000);
     } else if (m.indexOf("model-load-failed") === 0) {
@@ -408,9 +426,39 @@
     }
   }
 
+  // --- orphaned script (extension updated, reloaded or turned off) ---------
+  // chrome.* throws from then on, so stop for good and say why instead of
+  // failing silently until the next page load.
+  let dead = false;
+  function contextAlive() {
+    try {
+      return !!chrome.runtime.id;
+    } catch (e) {
+      return false;
+    }
+  }
+  function shutdown() {
+    dead = true;
+    mo.disconnect();
+    clearInterval(navTimer);
+    const wasActive = enabled && isVideoPage();
+    removeIframe();
+    if (!wasActive) return;
+    const say = function () {
+      toast(tr("reloadNeeded"), 12000);
+    };
+    if (document.hidden) document.addEventListener("visibilitychange", say, { once: true });
+    else say();
+  }
+
   // --- lifecycle -----------------------------------------------------------
+  // A hidden tab gets no camera at all: its timers still fire about once a
+  // second, so it would keep the camera on and react to gestures meant for the
+  // tab the user is actually watching.
   function sync() {
-    if (enabled && isVideoPage()) {
+    if (dead) return;
+    if (!contextAlive()) return shutdown();
+    if (enabled && !document.hidden && isVideoPage()) {
       if (getVideo()) ensureIframe();
     } else {
       removeIframe();
@@ -441,7 +489,7 @@
     sync();
   }
   let lastHref = location.href;
-  setInterval(function () {
+  const navTimer = setInterval(function () {
     if (location.href !== lastHref) {
       lastHref = location.href;
       onNavigate();
@@ -449,6 +497,7 @@
   }, 700);
   window.addEventListener("popstate", onNavigate);
   window.addEventListener("yt-navigate-finish", onNavigate);
+  document.addEventListener("visibilitychange", sync);
 
   // Settings: load now, and re-apply live whenever the popup changes them.
   migrateLocalToSync(function () {
@@ -480,6 +529,4 @@
   } catch (e) {
     /* storage unavailable */
   }
-
-  sync();
 })();

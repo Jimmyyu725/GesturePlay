@@ -15,7 +15,12 @@
     requiredFingers: 3, // middle/ring/pinky that must be extended to START a scrub (anti-false-trigger)
     deadzone: 0.05, // hand must move this far (normalized x) after pinching before the bar starts moving
     rangeSec: 0, // seconds covered by a full-width hand sweep; 0 = the whole video (proportional)
+    graceMs: 150, // a lost hand / an opened fist only counts once it has lasted this long (rides out misread frames)
   };
+
+  // Never seek closer to the end than this: seeking to `duration` itself ends the
+  // video, and the site then moves on to the next one.
+  const END_GUARD_SEC = 0.5;
 
   function isFiniteNum(v) {
     return typeof v === "number" && isFinite(v);
@@ -46,6 +51,8 @@
     let fistStartAt = null; // timestamp (ms) when the current fist hold began
     let toggleArmed = true; // edge gate: must see a non-fist frame before toggling again
     let dragActive = false; // DRAGGING but movement hasn't passed the start deadzone yet
+    let lostAt = null; // timestamp (ms) when the hand dropped out of detection; null while it is visible
+    let openAt = null; // timestamp (ms) of the first non-fist frame since the last fist frame
     let synthNow = 0; // fallback clock for callers that don't pass timestamps
 
     function reset() {
@@ -56,6 +63,8 @@
       fistStartAt = null;
       toggleArmed = true;
       dragActive = false;
+      lostAt = null;
+      openAt = null;
     }
 
     function update(frame, video, nowMs) {
@@ -66,14 +75,24 @@
       const now = isFiniteNum(nowMs) ? nowMs : synthNow;
 
       // No hand, or malformed coordinates: release, clear the smoother so a bad
-      // frame can't poison later frames, and re-arm the fist toggle.
-      if (!frame || !frame.present || !isFiniteNum(frame.x)) {
+      // frame can't poison later frames, and re-arm the fist toggle. A hand that
+      // merely drops out of detection gets graceMs first, so one blurred frame
+      // mid-sweep neither ends the drag nor re-arms the toggle.
+      const lost = !frame || !frame.present;
+      if (lost || !isFiniteNum(frame.x)) {
+        if (lost) {
+          if (lostAt === null) lostAt = now;
+          if (now - lostAt < o.graceMs) {
+            return { state: state, seekTo: null, fraction: null, togglePlay: false };
+          }
+        }
         state = "IDLE";
         xSmooth = null;
         fistStartAt = null;
         toggleArmed = true;
         return { state: state, seekTo: null, fraction: null, togglePlay: false };
       }
+      lostAt = null;
 
       const fist = !!frame.fist;
       const d = frame.d;
@@ -115,6 +134,9 @@
             if (Math.abs(raw) >= o.deadzone) {
               dragActive = true;
               anchorX += (raw > 0 ? o.deadzone : -o.deadzone);
+              // Re-read the playhead: the video kept playing while the pinch sat
+              // inside the deadzone, so the entry-time anchor is stale by now.
+              anchorFraction = clamp01(video.currentTime / video.duration);
             }
           }
           if (dragActive) {
@@ -123,7 +145,8 @@
             // sensitive than proportional). rangeSec 0 = proportional.
             const dur = video.duration;
             const range = o.rangeSec > 0 ? Math.min(o.rangeSec, dur) : dur;
-            fraction = clamp01(anchorFraction + (xSmooth - anchorX) * (range / dur));
+            const maxFraction = Math.max(0, (dur - END_GUARD_SEC) / dur);
+            fraction = Math.min(clamp01(anchorFraction + (xSmooth - anchorX) * (range / dur)), maxFraction);
             seekTo = fraction * dur;
           }
         }
@@ -131,17 +154,21 @@
 
       // --- fist toggle (time-debounced + edge-triggered; never while dragging) ---
       let togglePlay = false;
-      if (state === "DRAGGING") {
-        fistStartAt = null; // scrubbing: ignore fist entirely
-      } else if (fist) {
+      if (fist) {
+        // state is IDLE here: a fist always releases a drag above.
+        openAt = null;
         if (fistStartAt === null) fistStartAt = now;
         if (now - fistStartAt >= o.holdMs && toggleArmed) {
           togglePlay = true;
-          toggleArmed = false; // fire once; require an open frame to re-arm
+          toggleArmed = false; // fire once; require the hand to open to re-arm
         }
       } else {
+        // Open hand or scrubbing. The hold restarts at once, but the toggle only
+        // re-arms after graceMs without a fist: one misread frame in the middle
+        // of a long fist must not fire a second toggle.
         fistStartAt = null;
-        toggleArmed = true; // hand opened => allow the next fist to toggle
+        if (openAt === null) openAt = now;
+        if (now - openAt >= o.graceMs) toggleArmed = true;
       }
 
       return { state: state, seekTo: seekTo, fraction: fraction, togglePlay: togglePlay };
