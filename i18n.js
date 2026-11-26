@@ -36,7 +36,10 @@
       // in-page toasts
       hint: "GesturePlay: about to request camera access — click Allow (asked once; video is processed locally and never uploaded)",
       cameraDenied: "GesturePlay: camera blocked. Click the camera icon on the left of the address bar, set it to Allow, then reload the page.",
+      cameraMissing: "GesturePlay: no camera found. Connect a webcam, then reload the page.",
+      cameraBusy: "GesturePlay: the camera is in use by another app. Close that app, then reload the page.",
       cameraLost: "GesturePlay: camera disconnected. Reconnect it, then reload the page.",
+      reloadNeeded: "GesturePlay stopped on this page because the extension was updated or turned off. Reload the page to use gestures again.",
       modelFail: "GesturePlay: failed to load the hand model. Reload the page to try again.",
       detectFail: "GesturePlay: hand detection error. Reload the page to try again.",
       initFail: "GesturePlay: initialization failed — ",
@@ -71,7 +74,10 @@
       // in-page toasts
       hint: "GesturePlay:即将请求摄像头权限,请点击「允许」(只问一次,画面仅本地处理、不上传)",
       cameraDenied: "GesturePlay:摄像头未授权。请点地址栏左侧的摄像头图标改为「允许」,然后刷新页面。",
+      cameraMissing: "GesturePlay:没有找到摄像头。请接上摄像头后刷新页面。",
+      cameraBusy: "GesturePlay:摄像头正被其他程序占用。请关闭该程序后刷新页面。",
       cameraLost: "GesturePlay:摄像头连接已断开,请重新连接后刷新页面。",
+      reloadNeeded: "GesturePlay:扩展已更新或被停用,本页的手势已停止。刷新页面后可继续使用。",
       modelFail: "GesturePlay:手势模型加载失败,请刷新页面重试。",
       detectFail: "GesturePlay:手势识别异常,请刷新页面重试。",
       initFail: "GesturePlay:初始化失败 — ",
