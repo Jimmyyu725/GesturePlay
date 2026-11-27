@@ -19,6 +19,18 @@ function fix(v, dec) {
   return Number(v).toFixed(dec);
 }
 
+// Sliders: [input id, value label id, storage key, how to print the value].
+const SLIDERS = [
+  ["deadzone", "vDead", "gsDeadzone", function (v) { return Math.round(v * 100) + "%"; }],
+  ["pinch", "vPinch", "gsPinch", function (v) { return fix(v, 3); }],
+  ["hold", "vHold", "gsHold", function (v) { return fix(v, 2) + " s"; }],
+];
+// Segmented choices (radio groups): [group id, storage key].
+const GROUPS = [
+  ["range", "gsRange"],
+  ["fingers", "gsFingers"],
+];
+
 // storage.sync enforces write-rate quotas (~120/min); slider "input" events fire
 // continuously while dragging, so debounce the writes per key.
 const saveTimers = {};
@@ -52,29 +64,44 @@ function migrateLocalToSync(done) {
 
 // Fill every [data-i18n] element with the string for the resolved language.
 function applyI18n(lang) {
+  document.documentElement.lang = lang;
   const els = document.querySelectorAll("[data-i18n]");
   for (let k = 0; k < els.length; k++) {
     els[k].textContent = I.t(lang, els[k].getAttribute("data-i18n"));
   }
 }
 
+// Show a slider's value: thumb position, printed number, and the filled part
+// of the track (the CSS reads --fill).
+function showSlider(row, value) {
+  const el = $(row[0]);
+  el.value = value;
+  const v = Number(el.value);
+  $(row[1]).textContent = row[3](v);
+  el.style.setProperty("--fill", ((v - el.min) / (el.max - el.min)) * 100 + "%");
+}
+
+function showGroup(id, value) {
+  const el = $(id).querySelector('input[value="' + value + '"]');
+  if (el) el.checked = true;
+}
+
 function render(s) {
   $("enabled").checked = s.gsEnabled !== false;
-  $("deadzone").value = s.gsDeadzone;
-  $("vDead").textContent = fix(s.gsDeadzone, 2);
-  $("hold").value = s.gsHold;
-  $("vHold").textContent = fix(s.gsHold, 2);
-  $("fingers").value = s.gsFingers;
-  $("vFingers").textContent = String(s.gsFingers);
-  $("pinch").value = s.gsPinch;
-  $("vPinch").textContent = fix(s.gsPinch, 3);
-  $("range").value = String(s.gsRange);
+  SLIDERS.forEach(function (row) {
+    showSlider(row, s[row[2]]);
+  });
+  GROUPS.forEach(function (pair) {
+    showGroup(pair[0], s[pair[1]]);
+  });
   $("preview").checked = !!s.gsPreview;
   $("lang").value = s.gsLang;
   applyI18n(I.resolve(s.gsLang));
 }
 
 document.addEventListener("DOMContentLoaded", function () {
+  $("ver").textContent = "v" + chrome.runtime.getManifest().version;
+
   migrateLocalToSync(function () {
     chrome.storage.sync.get(DEFAULTS, function (s) {
       render(Object.assign({}, DEFAULTS, s));
@@ -89,40 +116,21 @@ document.addEventListener("DOMContentLoaded", function () {
     save("gsLang", v, 0);
     applyI18n(I.resolve(v));
   });
-  $("deadzone").addEventListener("input", function (e) {
-    const v = parseFloat(e.target.value);
-    $("vDead").textContent = fix(v, 2);
-    save("gsDeadzone", v);
+  SLIDERS.forEach(function (row) {
+    $(row[0]).addEventListener("input", function (e) {
+      showSlider(row, e.target.value);
+      save(row[2], Number(e.target.value));
+    });
+    // "change" fires when a slider is released: write at once, because the popup
+    // can close (and take the debounce timer with it) before the 200 ms are up.
+    $(row[0]).addEventListener("change", function (e) {
+      save(row[2], Number(e.target.value), 0);
+    });
   });
-  $("hold").addEventListener("input", function (e) {
-    const v = parseFloat(e.target.value);
-    $("vHold").textContent = fix(v, 2);
-    save("gsHold", v);
-  });
-  $("fingers").addEventListener("input", function (e) {
-    const v = parseInt(e.target.value, 10);
-    $("vFingers").textContent = String(v);
-    save("gsFingers", v);
-  });
-  $("pinch").addEventListener("input", function (e) {
-    const v = parseFloat(e.target.value);
-    $("vPinch").textContent = fix(v, 3);
-    save("gsPinch", v);
-  });
-  // "change" fires when a slider is released: write at once, because the popup
-  // can close (and take the debounce timer with it) before the 200 ms are up.
-  [
-    ["deadzone", "gsDeadzone"],
-    ["hold", "gsHold"],
-    ["fingers", "gsFingers"],
-    ["pinch", "gsPinch"],
-  ].forEach(function (pair) {
+  GROUPS.forEach(function (pair) {
     $(pair[0]).addEventListener("change", function (e) {
       save(pair[1], Number(e.target.value), 0);
     });
-  });
-  $("range").addEventListener("change", function (e) {
-    save("gsRange", parseInt(e.target.value, 10), 0);
   });
   $("preview").addEventListener("change", function (e) {
     save("gsPreview", e.target.checked, 0);

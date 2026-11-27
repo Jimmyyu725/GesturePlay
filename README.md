@@ -65,7 +65,7 @@ Click the GesturePlay toolbar icon to open the popup. All sliders apply **live**
 - **Fist hold time** — how long a fist must be held to toggle play/pause.
 - **Fingers required to scrub** — 3 (fewest false triggers), 2 (easier to pose), or 1 (loosest).
 - **Pinch sensitivity** — thumb-to-index distance that counts as a pinch.
-- **Show camera preview + hand skeleton** — a small corner window showing the detected hand; handy while tuning, turn it off afterwards.
+- **Camera preview** — a small corner window showing the detected hand and its skeleton; handy while tuning, turn it off afterwards.
 
 Settings are stored in `chrome.storage.sync`, so they follow your browser profile across machines (e.g. Windows ↔ macOS) when Chrome sync is on.
 
@@ -94,8 +94,9 @@ youtube.com / bilibili.com page
 node tests/gesture-core.test.js   # run the state-machine unit tests
 ```
 
-Icons: `icons/` is resized from the master art `assets/store/icon-candidate-a.png` with
-`powershell -ExecutionPolicy Bypass -File tools\resize-icons.ps1` (Windows).
+Icons: the logo is the vector file `icons/logo.svg`. After changing it, run
+`node tools/build-icons.mjs` to re-render `icons/icon{16,32,48,128}.png` (needs Chrome).
+`icons/gesture-*.png` are 96 px copies of the illustrations in `assets/store/`.
 
 Design docs: `docs/superpowers/specs/`.
 
