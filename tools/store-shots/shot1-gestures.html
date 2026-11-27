@@ -21,24 +21,7 @@
         gap: 16px;
         margin-top: 44px;
       }
-      .dot {
-        width: 44px;
-        height: 44px;
-        border-radius: 12px;
-        background: linear-gradient(135deg, #7c3aed, #2563eb);
-        position: relative;
-      }
-      .dot::before, .dot::after {
-        content: "";
-        position: absolute;
-        top: 17px;
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
-        background: #fff;
-      }
-      .dot::before { left: 9px; }
-      .dot::after { right: 9px; }
+      .logo { width: 44px; height: 44px; }
       h1 { font-size: 42px; font-weight: 800; letter-spacing: -0.5px; }
       .tag {
         font-size: 21px;
@@ -115,7 +98,7 @@
   </head>
   <body>
     <header>
-      <div class="dot"></div>
+      <img class="logo" src="../../icons/logo.svg" alt="" />
       <h1>GesturePlay</h1>
     </header>
     <div class="tag">Control video playback with your hand — through your webcam</div>
