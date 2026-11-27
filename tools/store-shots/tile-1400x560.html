@@ -18,17 +18,7 @@
       }
       .left { width: 470px; }
       .brand { display: flex; align-items: center; gap: 16px; }
-      .dot {
-        width: 46px; height: 46px; border-radius: 13px;
-        background: linear-gradient(135deg, #7c3aed, #2563eb);
-        position: relative;
-      }
-      .dot::before, .dot::after {
-        content: ""; position: absolute; top: 18px; width: 10px; height: 10px;
-        border-radius: 50%; background: #fff;
-      }
-      .dot::before { left: 9px; }
-      .dot::after { right: 9px; }
+      .logo { width: 46px; height: 46px; }
       h1 { font-size: 52px; font-weight: 800; letter-spacing: -0.6px; }
       .tag { margin-top: 16px; font-size: 24px; line-height: 1.45; color: #cdc7ea; }
       .tag b { color: #fff; }
@@ -57,7 +47,7 @@
   </head>
   <body>
     <div class="left">
-      <div class="brand"><div class="dot"></div><h1>GesturePlay</h1></div>
+      <div class="brand"><img class="logo" src="../../icons/logo.svg" alt="" /><h1>GesturePlay</h1></div>
       <div class="tag">Control video with your <b>hand</b> — through your webcam. Works on <b>YouTube</b> &amp; <b>Bilibili</b>.</div>
       <div class="priv">100% on-device AI · zero network requests</div>
     </div>

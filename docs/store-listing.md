@@ -97,8 +97,10 @@ Primary: English. Optionally add a zh-CN localized description (above).
   - Regenerate any time: gesture art via `tools/gen-gesture-art.mjs` (OpenAI
     Images API), then render `tools/store-shots/*.html` at 1280×800 with
     headless Chrome/Edge (`--headless=new --window-size=1280,800 --screenshot=...`).
+    Render on Windows: the pages are set in Segoe UI, and other systems fall back
+    to a different font.
   - (Optional extra) A real-usage capture: open a YouTube video, enable
-    "Show camera preview + hand skeleton" in settings, pinch, Win+Shift+S.
+    "Camera preview" in settings, pinch, Win+Shift+S.
 - [ ] (Optional) Small promo tile 440×280 — can be skipped; the store will
   still accept the listing without marketing images in most cases.
 

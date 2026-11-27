@@ -17,17 +17,7 @@
       }
       .left { width: 230px; }
       .brand { display: flex; align-items: center; gap: 10px; }
-      .dot {
-        width: 26px; height: 26px; border-radius: 7px;
-        background: linear-gradient(135deg, #7c3aed, #2563eb);
-        position: relative;
-      }
-      .dot::before, .dot::after {
-        content: ""; position: absolute; top: 10px; width: 6px; height: 6px;
-        border-radius: 50%; background: #fff;
-      }
-      .dot::before { left: 5px; }
-      .dot::after { right: 5px; }
+      .logo { width: 26px; height: 26px; }
       h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.3px; }
       .tag { margin-top: 10px; font-size: 15.5px; line-height: 1.45; color: #c9c3e8; }
       .tag b { color: #fff; }
@@ -45,7 +35,7 @@
   </head>
   <body>
     <div class="left">
-      <div class="brand"><div class="dot"></div><h1>GesturePlay</h1></div>
+      <div class="brand"><img class="logo" src="../../icons/logo.svg" alt="" /><h1>GesturePlay</h1></div>
       <div class="tag"><b>Pinch</b> to scrub.<br /><b>Fist</b> to play / pause.<br />Just your webcam.</div>
       <div class="priv">100% on-device · zero network</div>
     </div>
