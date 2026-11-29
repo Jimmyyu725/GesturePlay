@@ -470,6 +470,7 @@
   // chrome.* throws from then on, so stop for good and say why instead of
   // failing silently until the next page load.
   let dead = false;
+  let reloadOwed = false; // orphaned while enabled; the reload toast is still due
   function contextAlive() {
     try {
       return !!chrome.runtime.id;
@@ -479,16 +480,19 @@
   }
   function shutdown() {
     dead = true;
+    reloadOwed = enabled;
     mo.disconnect();
-    clearInterval(navTimer);
-    const wasActive = enabled && isVideoPage();
     removeIframe();
-    if (!wasActive) return;
-    const say = function () {
+    tellReload();
+  }
+  // Say it on the first visible video page. That page may only be reached
+  // later by in-page navigation, so keep watching the URL until then.
+  function tellReload() {
+    if (reloadOwed && !document.hidden && isVideoPage()) {
+      reloadOwed = false;
       toast(tr("reloadNeeded"), 12000);
-    };
-    if (document.hidden) document.addEventListener("visibilitychange", say, { once: true });
-    else say();
+    }
+    if (!reloadOwed) clearInterval(navTimer);
   }
 
   // --- lifecycle -----------------------------------------------------------
@@ -496,7 +500,7 @@
   // second, so it would keep the camera on and react to gestures meant for the
   // tab the user is actually watching.
   function sync() {
-    if (dead) return;
+    if (dead) return tellReload();
     if (!contextAlive()) return shutdown();
     if (enabled && !document.hidden && isVideoPage()) {
       if (getVideo()) ensureIframe();
