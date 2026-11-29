@@ -200,15 +200,11 @@
     if (iframe && iframe.isConnected) return;
     maybeShowFirstRunHint();
     const el = document.createElement("iframe");
-    // camera.js opens the camera only for the port that carries this secret.
-    // It sits in extension storage, which page scripts cannot read; the id in
-    // the URL (which they can read) only says where to look.
+    // camera.js opens the camera only for the port that carries the secret
+    // stored under this id in extension storage, which page scripts cannot
+    // read; the id in the URL (which they can read) only says where to look.
     const id = randomToken();
-    const secret = randomToken();
     const key = "gsCam_" + id;
-    const stored = new Promise(function (resolve) {
-      chrome.storage.local.set({ [key]: secret }, resolve);
-    });
     camKey = key;
     el.src = chrome.runtime.getURL("camera.html") + "#" + id;
     el.setAttribute("allow", "camera");
@@ -229,7 +225,11 @@
     // which the host page's own scripts could listen to. Targeting the extension
     // origin means only camera.html can receive the port.
     el.addEventListener("load", function () {
-      stored.then(function () {
+      if (iframe !== el || !el.contentWindow) return;
+      // A fresh secret for every load: camera.js deletes it once used, and the
+      // frame reloads in place if the page moves it in the DOM.
+      const secret = randomToken();
+      chrome.storage.local.set({ [key]: secret }, function () {
         if (iframe !== el || !el.contentWindow) return;
         if (port) port.close();
         const ch = new MessageChannel();
