@@ -112,6 +112,7 @@
   let enabled = false;
   function applyEnabled(s) {
     enabled = s.gsEnabled !== false;
+    shownErrors.clear(); // switching off and on re-checks the camera; say it again
     sync();
   }
 
@@ -437,6 +438,15 @@
     }
   }
 
+  // Each error toast is shown once per page: the camera iframe is rebuilt every
+  // time the tab becomes visible again, so a lasting failure comes back each time.
+  const shownErrors = new Set();
+  function errorToast(text, ms) {
+    if (shownErrors.has(text)) return;
+    shownErrors.add(text);
+    toast(text, ms);
+  }
+
   function handleError(m) {
     if (m.indexOf("camera-denied") === 0) {
       // camera.js appends the getUserMedia error name; only a permission error
@@ -444,15 +454,15 @@
       const name = m.split(":")[1];
       const key =
         name === "NotFoundError" ? "cameraMissing" : name === "NotReadableError" ? "cameraBusy" : "cameraDenied";
-      toast(tr(key), 12000);
+      errorToast(tr(key), 12000);
     } else if (m.indexOf("camera-lost") === 0) {
-      toast(tr("cameraLost"), 12000);
+      errorToast(tr("cameraLost"), 12000);
     } else if (m.indexOf("model-load-failed") === 0) {
-      toast(tr("modelFail"), 12000);
+      errorToast(tr("modelFail"), 12000);
     } else if (m.indexOf("detect-failed") === 0) {
-      toast(tr("detectFail"), 12000);
+      errorToast(tr("detectFail"), 12000);
     } else {
-      toast(tr("initFail") + m, 10000);
+      errorToast(tr("initFail") + m, 10000);
     }
   }
 
