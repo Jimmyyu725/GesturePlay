@@ -86,24 +86,34 @@ let previewOn = false;
 // All traffic with content.js goes over a private MessagePort that it hands us
 // once this frame has loaded. Posting frames to the parent window instead would
 // let the host page's own scripts read them.
+// The host page can embed this frame too and shares window.parent with the
+// content script, so a port is only accepted with the secret content.js stored
+// under this frame's id (the URL hash) in extension storage, which the page
+// cannot read. The camera stays off until then.
 let port = null;
-const pending = []; // errors/ready raised before the port arrived
 window.addEventListener("message", function (e) {
   if (e.source !== window.parent || port) return;
   const m = e.data;
   if (!m || m.type !== "gs-port" || !e.ports || !e.ports[0]) return;
-  port = e.ports[0];
-  port.onmessage = function (ev) {
-    const pm = ev.data;
-    if (pm && pm.type === "gs-preview") previewOn = !!pm.on;
-  };
-  for (let k = 0; k < pending.length; k++) port.postMessage(pending[k]);
-  pending.length = 0;
+  const p = e.ports[0];
+  const key = "gsCam_" + location.hash.slice(1);
+  chrome.storage.local.get(key, function (r) {
+    if (port || typeof m.secret !== "string" || !r || r[key] !== m.secret) {
+      p.close();
+      return;
+    }
+    chrome.storage.local.remove(key);
+    port = p;
+    port.onmessage = function (ev) {
+      const pm = ev.data;
+      if (pm && pm.type === "gs-preview") previewOn = !!pm.on;
+    };
+    main();
+  });
 });
 
 function post(msg) {
   if (port) port.postMessage(msg);
-  else if (msg.type !== "gs-frame") pending.push(msg); // frames are only useful live
 }
 
 async function openCamera() {
@@ -312,5 +322,3 @@ async function main() {
   }
   tick();
 }
-
-main();

@@ -25,6 +25,9 @@ youtube.com and bilibili.com with hand gestures, using your webcam.
   `chrome.storage.sync`, which Chrome may sync across your own signed-in
   browsers. These are numbers and flags only — never any camera data.
 - A single local flag remembers whether the first-run hint was already shown.
+- While the camera starts, a random one-time code is kept in local storage so
+  the camera frame can tell GesturePlay's own script from the web page's
+  scripts. It is deleted once used.
 
 ## What is NOT collected
 
