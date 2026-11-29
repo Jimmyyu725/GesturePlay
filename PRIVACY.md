@@ -1,6 +1,6 @@
 # GesturePlay Privacy Policy
 
-_Last updated: June 10, 2026_
+_Last updated: November 29, 2026_
 
 GesturePlay is a browser extension that lets you control video playback on
 youtube.com and bilibili.com with hand gestures, using your webcam.
