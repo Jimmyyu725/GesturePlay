@@ -453,7 +453,13 @@
       // means "blocked".
       const name = m.split(":")[1];
       const key =
-        name === "NotFoundError" ? "cameraMissing" : name === "NotReadableError" ? "cameraBusy" : "cameraDenied";
+        name === "NotAllowedError"
+          ? "cameraDenied"
+          : name === "NotFoundError"
+            ? "cameraMissing"
+            : name === "NotReadableError"
+              ? "cameraBusy"
+              : "cameraFail";
       errorToast(tr(key), 12000);
     } else if (m.indexOf("camera-lost") === 0) {
       errorToast(tr("cameraLost"), 12000);
