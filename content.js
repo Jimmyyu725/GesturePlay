@@ -37,6 +37,7 @@
 
   let iframe = null;
   let port = null; // private MessagePort to the camera iframe (see ensureIframe)
+  let camKey = null; // storage key of the camera iframe's handshake secret
   let cachedVideo = null;
   let lastSeekAt = 0;
   let lastNudgeAt = 0;
@@ -186,11 +187,29 @@
   }
 
   // --- camera iframe (lives on <body>; detection is paint-independent) ------
+  function randomToken() {
+    const a = new Uint32Array(4);
+    crypto.getRandomValues(a);
+    return Array.from(a, function (n) {
+      return n.toString(36);
+    }).join("");
+  }
+
   function ensureIframe() {
     if (iframe && iframe.isConnected) return;
     maybeShowFirstRunHint();
     const el = document.createElement("iframe");
-    el.src = chrome.runtime.getURL("camera.html");
+    // camera.js opens the camera only for the port that carries this secret.
+    // It sits in extension storage, which page scripts cannot read; the id in
+    // the URL (which they can read) only says where to look.
+    const id = randomToken();
+    const secret = randomToken();
+    const key = "gsCam_" + id;
+    const stored = new Promise(function (resolve) {
+      chrome.storage.local.set({ [key]: secret }, resolve);
+    });
+    camKey = key;
+    el.src = chrome.runtime.getURL("camera.html") + "#" + id;
     el.setAttribute("allow", "camera");
     el.setAttribute("aria-hidden", "true");
     el.setAttribute("tabindex", "-1");
@@ -209,13 +228,15 @@
     // which the host page's own scripts could listen to. Targeting the extension
     // origin means only camera.html can receive the port.
     el.addEventListener("load", function () {
-      if (iframe !== el || !el.contentWindow) return;
-      if (port) port.close();
-      const ch = new MessageChannel();
-      port = ch.port1;
-      port.onmessage = onCameraMessage;
-      el.contentWindow.postMessage({ type: "gs-port" }, EXT_ORIGIN || "*", [ch.port2]);
-      postPreview();
+      stored.then(function () {
+        if (iframe !== el || !el.contentWindow) return;
+        if (port) port.close();
+        const ch = new MessageChannel();
+        port = ch.port1;
+        port.onmessage = onCameraMessage;
+        el.contentWindow.postMessage({ type: "gs-port", secret: secret }, EXT_ORIGIN, [ch.port2]);
+        postPreview();
+      });
     });
     (document.body || document.documentElement).appendChild(el);
     iframe = el;
@@ -257,6 +278,15 @@
   function removeIframe() {
     if (iframe && iframe.isConnected) iframe.remove();
     iframe = null;
+    if (camKey) {
+      // Drop a secret the frame never used (camera.js deletes it once used).
+      try {
+        chrome.storage.local.remove(camKey);
+      } catch (e) {
+        /* orphaned: storage unavailable */
+      }
+      camKey = null;
+    }
     if (port) port.close();
     port = null;
     machine.reset();
